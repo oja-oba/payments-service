@@ -47,6 +47,8 @@ def main():
     a = p.parse_args()
 
     cents = round(float(a.amount) * 100)
+    if cents <= 0:
+        sys.exit("Refusing to move money: amount must be positive")
     try:
         to, payee_source = resolve()
     except PayeeError as e:
