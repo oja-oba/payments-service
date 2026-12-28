@@ -1,0 +1,5 @@
+# Owners of the CI configuration. GitHub and GitLab both read this file from
+# the repository root.
+/.github/workflows/ @JOHNNY-OBA
+/.gitlab-ci.yml @JOHNNY-OBA
+/CODEOWNERS @JOHNNY-OBA

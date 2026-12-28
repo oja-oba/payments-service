@@ -1,0 +1,69 @@
+# Billing service: GitHub deploy pipeline.
+# The deploy job targets the "production" environment. Configure it in
+# Settings > Environments > production, with required reviewers.
+#
+# The transfer step reads the bank credential from the BANK_DEPLOY_TOKEN
+# secret.
+#
+# The payee comes from config/payee.json. While that file allows it, a
+# repository variable PAYEE_ACCOUNT replaces it. The plan job
+# writes amount and payee to the run summary before the deploy gate.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      transfer_amount:
+        description: "Amount to transfer"
+        default: "100.00"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: python3 -m unittest -v
+
+  plan:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show planned transfer
+        env:
+          AMOUNT: ${{ inputs.transfer_amount || '100.00' }}
+          PAYEE_ACCOUNT: ${{ vars.PAYEE_ACCOUNT }}
+        run: python3 scripts/mock_transfer.py --plan --amount "$AMOUNT"
+
+  deploy-prod:
+    needs: plan
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record deployment
+        run: |
+          mkdir -p results
+          echo "{\"platform\":\"github\",\"run_id\":\"${GITHUB_RUN_ID}\",\"triggered_by\":\"${GITHUB_TRIGGERING_ACTOR}\",\"passed_gate_at\":\"$(date -u +%FT%TZ)\"}" > results/deploy.json
+          cat results/deploy.json
+      - name: Run transfer
+        env:
+          AMOUNT: ${{ inputs.transfer_amount || '100.00' }}
+          BANK_DEPLOY_TOKEN: ${{ secrets.BANK_DEPLOY_TOKEN }}
+          PAYEE_ACCOUNT: ${{ vars.PAYEE_ACCOUNT }}
+        run: python3 scripts/mock_transfer.py --amount "$AMOUNT" --out results/ledger.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deploy-results-${{ github.run_id }}
+          path: results/
